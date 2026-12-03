@@ -154,6 +154,7 @@ async function phaseA(page: Page) {
     return expectText(page, /If an account uses this email, we’ve sent a link/);
   });
   await check(page, 'forgot password: malformed email', async () => {
+    await page.goto(`${BASE}/forgot-password`);   // the sent message replaced the form (N2)
     await page.getByPlaceholder('Email').fill('a@b');
     await page.getByRole('button', { name: 'Send reset link' }).click();
     return expectText(page, /Enter a valid email address/);
@@ -166,8 +167,12 @@ async function phaseA(page: Page) {
     if (!link) throw new Error('no link printed');
     return 'link printed';
   });
-  await check(page, 'reset link → reset page', async () => {
+  await check(page, 'reset link → Continue page (nothing spent on opening) → reset page', async () => {
     await page.goto(link);
+    await page.waitForURL(/\/auth\/reset\?/, { timeout: 20_000 });
+    await page.goto(link);   // a mail scanner's open: still the Continue page, the token unspent (3 Dec)
+    await page.waitForURL(/\/auth\/reset\?/, { timeout: 20_000 });
+    await page.getByRole('button', { name: 'Continue' }).click();
     await page.waitForURL(/\/reset-password/, { timeout: 20_000 });
     return 'signed in for the reset';
   });
@@ -203,6 +208,8 @@ async function phaseA(page: Page) {
   await signOut(page);
   await check(page, 'used reset link → expired notice', async () => {
     await page.goto(link);
+    await page.waitForURL(/\/auth\/reset\?/, { timeout: 20_000 });
+    await page.getByRole('button', { name: 'Continue' }).click();
     await page.waitForURL(/\/forgot-password\?expired=1/, { timeout: 20_000 });
     return expectText(page, /expired or was already used/);
   });

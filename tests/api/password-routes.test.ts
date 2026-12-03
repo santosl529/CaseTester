@@ -18,7 +18,18 @@ const h = vi.hoisted(() => ({
   account: { id: 'u1', confirmed: true } as { id: string; confirmed: boolean } | null,
   confirmOutcome: 'confirmed' as 'confirmed' | 'already_confirmed' | 'invalid',
   confirmCalls: [] as string[],
+  resetSender: false,
+  ownResets: [] as string[],
+  ownResetThrows: false,
 }));
+vi.mock('@/lib/site/reset-email', async () => {
+  const real = await vi.importActual<typeof import('@/lib/site/reset-email')>('@/lib/site/reset-email');
+  return {
+    ...real,
+    resetEmailDeps: async () => (h.resetSender ? { origin: 'https://casepace.example' } : null),
+    sendResetEmail: async (email: string) => { h.ownResets.push(email); if (h.ownResetThrows) throw new Error('resend 500'); },
+  };
+});
 vi.mock('@/lib/site/verify-email', async () => {
   const real = await vi.importActual<typeof import('@/lib/site/verify-email')>('@/lib/site/verify-email');
   return { ...real, confirmAccount: async (token: string) => { h.confirmCalls.push(token); return h.confirmOutcome; }, confirmDeps: () => ({}) };
@@ -49,7 +60,7 @@ vi.mock('next/navigation', () => ({ redirect: (to: string) => { throw Object.ass
 process.env.NEXT_PUBLIC_SITE_URL = 'https://casepace.example';
 const { POST: forgot } = await import('@/app/api/password/forgot/route');
 const { POST: update } = await import('@/app/api/password/update/route');
-const { GET: confirm } = await import('@/app/auth/confirm/route');
+const { GET: confirm, POST: confirmPost } = await import('@/app/auth/confirm/route');
 const post = (body: unknown) => new Request('http://x/api', { method: 'POST', headers: { 'x-real-ip': '9.9.9.9' }, body: JSON.stringify(body) }) as never;
 async function redirectOf(url: string): Promise<string> {
   try { await confirm(new Request(url) as never); } catch (e) { return (e as { to: string }).to; }
@@ -62,9 +73,32 @@ beforeEach(() => {
   h.verifyCalls = []; h.verifyError = null; h.exchangeCalls = []; h.exchangeError = null;
   h.account = { id: 'u1', confirmed: true };
   h.confirmOutcome = 'confirmed'; h.confirmCalls = [];
+  h.resetSender = false; h.ownResets = []; h.ownResetThrows = false;
 });
 
 describe('POST /api/password/forgot', () => {
+  it('with our email sender: we email the link ourselves (3 Dec); Supabase sends nothing', async () => {
+    h.resetSender = true;
+    const res = await forgot(post({ email: ' Ann@Example.com ' }));
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ ok: true });
+    expect(h.ownResets).toEqual(['ann@example.com']);
+    expect(h.resetCalls).toEqual([]);
+  });
+  it('with our email sender, no account: the same answer, nothing sent', async () => {
+    h.resetSender = true; h.account = null;
+    const res = await forgot(post({ email: 'ghost@example.com' }));
+    expect(res.status).toBe(200);
+    expect(h.ownResets).toEqual([]);
+  });
+  it('our email fails to send: 503 reset_unavailable', async () => {
+    const err = vi.spyOn(console, 'error').mockImplementation(() => {});
+    h.resetSender = true; h.ownResetThrows = true;
+    const res = await forgot(post({ email: 'ann@example.com' }));
+    expect(res.status).toBe(503);
+    expect(await res.json()).toEqual({ error: 'reset_unavailable' });
+    err.mockRestore();
+  });
   it('sends the reset email, linking back to /auth/confirm; one hit for the IP', async () => {
     const res = await forgot(post({ email: ' Ann@Example.com ' }));
     expect(res.status).toBe(200);
@@ -150,21 +184,13 @@ describe('POST /api/password/update', () => {
 });
 
 describe('GET /auth/confirm', () => {
-  it('a valid recovery token: signed in, on to /reset-password', async () => {
-    expect(await redirectOf('http://x/auth/confirm?token_hash=abc&type=recovery')).toBe('/reset-password');
-    expect(h.verifyCalls).toEqual([{ type: 'recovery', token_hash: 'abc' }]);
+  it('a recovery link only leads to the Continue page; nothing is verified on opening it (mail scanners, 3 Dec)', async () => {
+    expect(await redirectOf('http://x/auth/confirm?token_hash=abc&type=recovery')).toBe('/auth/reset?token_hash=abc');
+    expect(await redirectOf('http://x/auth/confirm?code=c1')).toBe('/auth/reset?code=c1');
+    expect(h.verifyCalls).toEqual([]);
+    expect(h.exchangeCalls).toEqual([]);
   });
-  it('a code (the default email template, same browser): exchanged, on to /reset-password', async () => {
-    expect(await redirectOf('http://x/auth/confirm?code=c1')).toBe('/reset-password');
-    expect(h.exchangeCalls).toEqual(['c1']);
-  });
-  it('an expired or used link: back to /forgot-password with a notice', async () => {
-    h.verifyError = { status: 403, code: 'otp_expired' };
-    expect(await redirectOf('http://x/auth/confirm?token_hash=abc&type=recovery')).toBe('/forgot-password?expired=1');
-    h.exchangeError = { status: 400, code: 'bad_code_verifier' };
-    expect(await redirectOf('http://x/auth/confirm?code=c1')).toBe('/forgot-password?expired=1');
-  });
-  it('no token, or a type other than recovery: no Supabase call, the notice', async () => {
+  it('no token, or a type other than recovery: the expired notice, no Supabase call', async () => {
     expect(await redirectOf('http://x/auth/confirm')).toBe('/forgot-password?expired=1');
     expect(await redirectOf('http://x/auth/confirm?token_hash=abc&type=signup')).toBe('/forgot-password?expired=1');
     expect(h.verifyCalls).toEqual([]);
@@ -187,6 +213,28 @@ describe('GET /auth/confirm', () => {
     expect(h.confirmCalls).toEqual([]);
   });
   it('ignores any next= (never an open redirect)', async () => {
-    expect(await redirectOf('http://x/auth/confirm?token_hash=abc&type=recovery&next=https://evil.example')).toBe('/reset-password');
+    expect(await redirectOf('http://x/auth/confirm?token_hash=abc&type=recovery&next=https://evil.example')).toBe('/auth/reset?token_hash=abc');
+  });
+});
+
+describe('POST /auth/confirm (the Continue button)', () => {
+  const press = async (fields: Record<string, string>) => {
+    const res = await confirmPost(new Request('http://x/auth/confirm', { method: 'POST', body: new URLSearchParams(fields) }) as never);
+    return { status: res.status, to: new URL(res.headers.get('location')!).pathname + new URL(res.headers.get('location')!).search };
+  };
+  it('a valid token hash: signed in for the reset, 303 to /reset-password', async () => {
+    expect(await press({ token_hash: 'abc' })).toEqual({ status: 303, to: '/reset-password' });
+    expect(h.verifyCalls).toEqual([{ type: 'recovery', token_hash: 'abc' }]);
+  });
+  it('a code (Supabase\'s own template, same browser): exchanged, 303 to /reset-password', async () => {
+    expect(await press({ code: 'c1' })).toEqual({ status: 303, to: '/reset-password' });
+    expect(h.exchangeCalls).toEqual(['c1']);
+  });
+  it('expired or used, or nothing sent: 303 to the expired notice', async () => {
+    h.verifyError = { status: 403, code: 'otp_expired' };
+    expect(await press({ token_hash: 'abc' })).toEqual({ status: 303, to: '/forgot-password?expired=1' });
+    h.exchangeError = { status: 400, code: 'bad_code_verifier' };
+    expect(await press({ code: 'c1' })).toEqual({ status: 303, to: '/forgot-password?expired=1' });
+    expect(await press({})).toEqual({ status: 303, to: '/forgot-password?expired=1' });
   });
 });

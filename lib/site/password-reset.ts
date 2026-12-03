@@ -11,6 +11,7 @@ import { originOf, siteOrigin } from '@/lib/site/url';
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 export const CONFIRM_PATH = '/auth/confirm';
 export const RESET_PATH = '/reset-password';
+export const CONTINUE_PATH = '/auth/reset';   // a reset link's Continue page (3 Dec)
 export const EXPIRED_PATH = '/forgot-password?expired=1';
 
 export function parseResetEmail(body: unknown): { ok: true; email: string } | { ok: false; error: 'invalid_email' } {
