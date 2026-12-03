@@ -14,7 +14,7 @@ import { Card, CardContent, CardHeader } from '@/components/ui/card';
 // wrong password says so instead of quietly trying a sign-up. /sign-in decides where to start: a signed-in student
 // with a valid code on their profile never sees this; one without a code (an account from before 8 Nov, or a code
 // since removed) starts at the club step. `next` is already checked (lib/site/safe-next.ts).
-export function SignInFlow({ initialStep, next, created = false, deleted = false, linkExpired = false }: { initialStep: 'auth' | 'club'; next: string; created?: boolean; deleted?: boolean; linkExpired?: boolean }) {
+export function SignInFlow({ initialStep, next, created = false, deleted = false, linkExpired = false, confirmed = false }: { initialStep: 'auth' | 'club'; next: string; created?: boolean; deleted?: boolean; linkExpired?: boolean; confirmed?: boolean }) {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [clubCode, setClubCode] = useState('');
@@ -92,7 +92,8 @@ export function SignInFlow({ initialStep, next, created = false, deleted = false
               <form onSubmit={handleAuth} className="space-y-3">
                 {created && <p role="status" className="t-small text-ink">Account created. Log in to continue.</p>}
                 {deleted && <p role="status" className="t-small text-ink/80">Your account and its data have been deleted.</p>}
-                {linkExpired && <p role="status" className="t-small text-ink">That confirmation link has expired or was already used. Log in below to get a new one.</p>}
+                {confirmed && <p role="status" className="t-small text-ink">Email confirmed. Log in to continue.</p>}
+                {linkExpired && <p role="status" className="t-small text-ink">That confirmation link has expired. Log in below to get a new one.</p>}
                 <Input placeholder="Email" aria-label="Email" type="email" autoComplete="email" value={email} onChange={e => setEmail(e.target.value)} required />
                 <Input placeholder="Password" aria-label="Password" type="password" autoComplete="current-password" value={password} onChange={e => setPassword(e.target.value)} required />
                 <p className="t-small text-right"><Link href="/forgot-password" className="link">Forgot password?</Link></p>

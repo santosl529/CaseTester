@@ -212,7 +212,10 @@ async function phaseA(page: Page) {
     return 'redirected';
   });
   await check(page, 'bad confirmation link → log in with notice', async () => {
-    await page.goto(`${BASE}/auth/confirm?token_hash=bogus&type=email`);
+    await page.goto(`${BASE}/auth/confirm?token_hash=bogus&type=email`);   // an old magic link: never verified (3 Dec)
+    await page.waitForURL(/\/sign-in\?link_expired=1/);
+    await expectText(page, /confirmation link has expired/);
+    await page.goto(`${BASE}/auth/confirm?confirm=u1.9999999999999.bogus`);   // a forged signed token
     await page.waitForURL(/\/sign-in\?link_expired=1/);
     return expectText(page, /confirmation link has expired/);
   });

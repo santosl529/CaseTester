@@ -36,7 +36,7 @@ describe('signUpStudent', () => {
         createUser: async (email: string, _password: string, confirmed: boolean) => { calls.push(`create:${email}:${confirmed ? 'confirmed' : 'unconfirmed'}`); return { ok: true as const, userId: 'u1' }; },
         recordOrg: async (userId: string, orgId: string) => { calls.push(`org:${userId}:${orgId}`); },
         deleteUser: async (userId: string) => { calls.push(`delete:${userId}`); },
-        sendVerification: null as ((email: string) => Promise<void>) | null,
+        sendVerification: null as ((account: { id: string; email: string }) => Promise<void>) | null,
         ...over,
       },
     };
@@ -51,9 +51,9 @@ describe('signUpStudent', () => {
   });
   it('with an email sender: the account is created unconfirmed, the link emailed, then the club recorded', async () => {
     const f = deps();
-    f.d.sendVerification = async (email: string) => { f.calls.push(`email:${email}`); };
+    f.d.sendVerification = async (a: { id: string; email: string }) => { f.calls.push(`email:${a.id}:${a.email}`); };
     expect(await signUpStudent(input, f.d)).toEqual({ ok: true, verify: true, userId: expect.any(String) });
-    expect(f.calls).toEqual(['create:ann@example.com:unconfirmed', 'email:ann@example.com', 'org:u1:ALPHA']);
+    expect(f.calls).toEqual(['create:ann@example.com:unconfirmed', 'email:u1:ann@example.com', 'org:u1:ALPHA']);
   });
   it('the email fails to send: the new account is removed so a retry works; email_unavailable', async () => {
     const err = vi.spyOn(console, 'error').mockImplementation(() => {});

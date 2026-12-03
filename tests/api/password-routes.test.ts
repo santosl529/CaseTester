@@ -16,7 +16,13 @@ const h = vi.hoisted(() => ({
   exchangeCalls: [] as string[],
   exchangeError: null as AuthErr,
   account: { id: 'u1', confirmed: true } as { id: string; confirmed: boolean } | null,
+  confirmOutcome: 'confirmed' as 'confirmed' | 'already_confirmed' | 'invalid',
+  confirmCalls: [] as string[],
 }));
+vi.mock('@/lib/site/verify-email', async () => {
+  const real = await vi.importActual<typeof import('@/lib/site/verify-email')>('@/lib/site/verify-email');
+  return { ...real, confirmAccount: async (token: string) => { h.confirmCalls.push(token); return h.confirmOutcome; }, confirmDeps: () => ({}) };
+});
 vi.mock('@/lib/account/auth-user', () => ({ findAuthUserByEmail: async () => h.account }));
 vi.mock('@/db/client', () => ({ db: {} }));
 vi.mock('@/lib/rate-limit', async () => {
@@ -55,6 +61,7 @@ beforeEach(() => {
   h.user = { id: 'u1' }; h.updates = []; h.updateError = null;
   h.verifyCalls = []; h.verifyError = null; h.exchangeCalls = []; h.exchangeError = null;
   h.account = { id: 'u1', confirmed: true };
+  h.confirmOutcome = 'confirmed'; h.confirmCalls = [];
 });
 
 describe('POST /api/password/forgot', () => {
@@ -162,13 +169,22 @@ describe('GET /auth/confirm', () => {
     expect(await redirectOf('http://x/auth/confirm?token_hash=abc&type=signup')).toBe('/forgot-password?expired=1');
     expect(h.verifyCalls).toEqual([]);
   });
-  it('a confirmation link (type=email): confirmed and signed in, on to /sign-in?confirmed=1', async () => {
-    expect(await redirectOf('http://x/auth/confirm?token_hash=abc&type=email')).toBe('/sign-in?confirmed=1');
-    expect(h.verifyCalls).toEqual([{ type: 'email', token_hash: 'abc' }]);
+  it('a confirmation link (confirm=): checked by confirmAccount; confirmed or already confirmed → /sign-in?confirmed=1', async () => {
+    h.confirmOutcome = 'confirmed';
+    expect(await redirectOf('http://x/auth/confirm?confirm=tok1')).toBe('/sign-in?confirmed=1');
+    h.confirmOutcome = 'already_confirmed';
+    expect(await redirectOf('http://x/auth/confirm?confirm=tok1')).toBe('/sign-in?confirmed=1');
+    expect(h.confirmCalls).toEqual(['tok1', 'tok1']);
+    expect(h.verifyCalls).toEqual([]);   // no Supabase session: the password stays (3 Dec)
   });
-  it('an expired or used confirmation link: /sign-in?link_expired=1 (log in to get a new one)', async () => {
-    h.verifyError = { status: 403, code: 'otp_expired' };
+  it('an invalid or expired confirmation link: /sign-in?link_expired=1 (log in to get a new one)', async () => {
+    h.confirmOutcome = 'invalid';
+    expect(await redirectOf('http://x/auth/confirm?confirm=tok1')).toBe('/sign-in?link_expired=1');
+  });
+  it('an old magic-link confirmation (type=email) is never verified (it cleared the password): link_expired', async () => {
     expect(await redirectOf('http://x/auth/confirm?token_hash=abc&type=email')).toBe('/sign-in?link_expired=1');
+    expect(h.verifyCalls).toEqual([]);
+    expect(h.confirmCalls).toEqual([]);
   });
   it('ignores any next= (never an open redirect)', async () => {
     expect(await redirectOf('http://x/auth/confirm?token_hash=abc&type=recovery&next=https://evil.example')).toBe('/reset-password');

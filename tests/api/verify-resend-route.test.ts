@@ -21,7 +21,7 @@ vi.mock('@/lib/site/verify-email', async () => {
 const { POST } = await import('@/app/api/sign-up/resend/route');
 const call = (body: unknown) => POST(new Request('http://x/api/sign-up/resend', { method: 'POST', headers: { 'x-real-ip': '9.9.9.9' }, body: JSON.stringify(body) }) as never);
 
-beforeEach(() => { h.limited = { ok: true }; h.hits = []; h.outcome = 'sent'; h.throws = false; h.calls = []; process.env.RESEND_API_KEY = 'k'; });
+beforeEach(() => { h.limited = { ok: true }; h.hits = []; h.outcome = 'sent'; h.throws = false; h.calls = []; process.env.RESEND_API_KEY = 'k'; process.env.SUPABASE_SECRET_KEY = 'test-key'; });
 
 describe('POST /api/sign-up/resend', () => {
   it('sent: 200, one hit for the IP', async () => {

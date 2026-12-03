@@ -31,7 +31,7 @@ export type SignUpDeps = {
   createUser: (email: string, password: string, confirmed: boolean) => Promise<{ ok: true; userId: string } | { ok: false; error: 'email_exists' | 'weak_password' }>;
   recordOrg: (userId: string, orgId: string) => Promise<void>;
   deleteUser: (userId: string) => Promise<void>;
-  sendVerification: ((email: string) => Promise<void>) | null;   // null: no email sender configured
+  sendVerification: ((account: { id: string; email: string }) => Promise<void>) | null;   // null: no email sender configured
 };
 export type SignUpResult = { ok: true; verify: boolean; userId: string } | { ok: false; error: 'email_exists' | 'weak_password' | 'email_unavailable' };
 
@@ -42,7 +42,7 @@ export async function signUpStudent(form: Extract<SignUpForm, { ok: true }>, dep
   if (!created.ok) return created;
   if (deps.sendVerification) {
     try {
-      await deps.sendVerification(form.email);
+      await deps.sendVerification({ id: created.userId, email: form.email });
     } catch (err) {
       console.error('[sign-up] the confirmation email was not sent; removing the new account', err instanceof Error ? err.message : err);
       await deps.deleteUser(created.userId).catch(e => console.error('[sign-up] could not remove the unconfirmed account', e instanceof Error ? e.message : e));
@@ -77,6 +77,6 @@ export async function signUpDeps(origin: string): Promise<SignUpDeps> {
       const { error } = await createAdminSupabaseClient().auth.admin.deleteUser(userId);
       if (error) throw error;
     },
-    sendVerification: verify ? (email) => sendVerification(email, verify) : null,
+    sendVerification: verify ? (account) => sendVerification(account, verify) : null,
   };
 }
