@@ -50,8 +50,10 @@ export function deleteErrorMessage(body: { error?: string } | null): string {
   return "We couldn't finish deleting your account. Nothing is lost by trying again: please try again in a minute.";
 }
 
-// After sign-up when a confirmation email went out (Matt, 17 Nov, pre-pilot audit S5; wording his, 17 Nov).
-export const CONFIRM_EMAIL_MESSAGE = 'Check your email to confirm your account; the link logs you in.';
+// After sign-up when a confirmation email went out (Matt, 17 Nov, pre-pilot audit S5). His 17 Nov wording ended "the
+// link logs you in"; since 3 Dec the link only confirms (it no longer signs in, so the password stays), so this is his
+// first S5 wording again.
+export const CONFIRM_EMAIL_MESSAGE = 'Check your email to confirm your account, then log in.';
 
 // /forgot-password (POST /api/password/forgot). After a request, one message whether or not an account uses the email
 // (Matt, 17 Nov, pre-pilot audit N2).
